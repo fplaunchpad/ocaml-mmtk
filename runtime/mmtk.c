@@ -333,9 +333,14 @@ int caml_mmtk_fast_barrier = 0;
 uintnat caml_mmtk_young_lo, caml_mmtk_young_hi;
 static const _Atomic unsigned char *caml_mmtk_marking_flag;
 static int caml_bar_diag = 0;
-static uintnat bd_satb, bd_satb_idle, bd_satb_young;
-uintnat caml_mmtk_bd_region, caml_mmtk_bd_region_skip, caml_mmtk_bd_region_slot;
-static uintnat bd_satb_slot;
+/* Diagnostic counters: bumped by every domain, so atomic (relaxed). */
+static atomic_uintnat bd_satb, bd_satb_idle, bd_satb_young;
+atomic_uintnat caml_mmtk_bd_region, caml_mmtk_bd_region_skip,
+  caml_mmtk_bd_region_slot;
+static atomic_uintnat bd_satb_slot;
+#define BD_INC(c) Mmtk_bd_inc(c)
+#define BD_GET(c) \
+  ((unsigned long) atomic_load_explicit(&(c), memory_order_relaxed))
 int caml_mmtk_bar_diag_region = 0;
 static uint64_t *caml_mut_gc_barrier_tsc;
 static uint64_t *caml_mut_gc_alloc_tsc;
@@ -348,11 +353,11 @@ static void caml_bar_diag_dump(void)
 {
   fprintf(stderr, "[bardiag] region %lu skipped %lu young-slot %lu | satb %lu "
           "idle %lu imm/young %lu young-slot %lu\n",
-          (unsigned long)caml_mmtk_bd_region,
-          (unsigned long)caml_mmtk_bd_region_skip,
-          (unsigned long)caml_mmtk_bd_region_slot,
-          (unsigned long)bd_satb, (unsigned long)bd_satb_idle,
-          (unsigned long)bd_satb_young, (unsigned long)bd_satb_slot);
+          BD_GET(caml_mmtk_bd_region),
+          BD_GET(caml_mmtk_bd_region_skip),
+          BD_GET(caml_mmtk_bd_region_slot),
+          BD_GET(bd_satb), BD_GET(bd_satb_idle),
+          BD_GET(bd_satb_young), BD_GET(bd_satb_slot));
 }
 
 static double caml_mut_gc_now(void)
@@ -1470,21 +1475,27 @@ void caml_mmtk_satb_barrier(volatile value *start, mlsize_t count)
   uint64_t t0 = 0;
   int timed = caml_mut_gc_timing;
   if (caml_mmtk_fast_barrier) {
-    if (caml_bar_diag) bd_satb++;
+    if (caml_bar_diag) BD_INC(bd_satb);
     if ((caml_mmtk_fast_barrier & 2)
-        && !atomic_load_explicit(caml_mmtk_marking_flag, memory_order_relaxed)) {
-      if (caml_bar_diag) bd_satb_idle++;
+        && !atomic_load_explicit(caml_mmtk_marking_flag,
+                                 memory_order_relaxed)) {
+      if (caml_bar_diag) BD_INC(bd_satb_idle);
       return;
     }
-    if ((caml_mmtk_fast_barrier & 4)
-        && count == 1 && (!Is_block(*start) || Is_mmtk_young(*start))) {
-      if (caml_bar_diag) bd_satb_young++;
-      return;
+    if ((caml_mmtk_fast_barrier & 4) && count == 1) {
+      /* One atomic load: the atomic exchange and CAS paths call this while
+         other domains may update the same field. */
+      value old = atomic_load_explicit((atomic_value *) start,
+                                       memory_order_relaxed);
+      if (!Is_block(old) || Is_mmtk_young(old)) {
+        if (caml_bar_diag) BD_INC(bd_satb_young);
+        return;
+      }
     }
     /* A slot inside a young object is post-snapshot: whatever it
        held was stored after marking began, so deleting it loses nothing. */
     if ((caml_mmtk_fast_barrier & 8) && Is_mmtk_young(start)) {
-      if (caml_bar_diag) bd_satb_slot++;
+      if (caml_bar_diag) BD_INC(bd_satb_slot);
       return;
     }
   }

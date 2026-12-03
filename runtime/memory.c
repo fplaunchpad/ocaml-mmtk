@@ -209,16 +209,16 @@ Caml_inline void write_barrier(
        needs no second entry. old_val is the true previous value for every
        caller, including the atomic paths that store first. */
     if (caml_mmtk_fast_barrier) {
-      if (caml_mmtk_bar_diag_region) caml_mmtk_bd_region++;
+      if (caml_mmtk_bar_diag_region) Mmtk_bd_inc(caml_mmtk_bd_region);
       if ((caml_mmtk_fast_barrier & 1)
           && Is_block(old_val) && Is_mmtk_young(old_val)) {
-        if (caml_mmtk_bar_diag_region) caml_mmtk_bd_region_skip++;
+        if (caml_mmtk_bar_diag_region) Mmtk_bd_inc(caml_mmtk_bd_region_skip);
         goto satb;
       }
       /* A slot inside a young object needs no entry (the barrier
          only remembers mature slots). */
       if ((caml_mmtk_fast_barrier & 8) && Is_mmtk_young(Op_val(obj) + field)) {
-        if (caml_mmtk_bar_diag_region) caml_mmtk_bd_region_slot++;
+        if (caml_mmtk_bar_diag_region) Mmtk_bd_inc(caml_mmtk_bd_region_slot);
         goto satb;
       }
     }

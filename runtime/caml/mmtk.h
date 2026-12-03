@@ -322,7 +322,11 @@ extern int  caml_mmtk_collection_enabled(void);
 extern int caml_mmtk_fast_barrier;
 extern uintnat caml_mmtk_young_lo, caml_mmtk_young_hi;
 extern int caml_mmtk_bar_diag_region;
-extern uintnat caml_mmtk_bd_region, caml_mmtk_bd_region_skip, caml_mmtk_bd_region_slot;
+extern atomic_uintnat caml_mmtk_bd_region, caml_mmtk_bd_region_skip,
+  caml_mmtk_bd_region_slot;
+/* Diagnostic counters are shared by all domains: relaxed atomic bump. */
+#define Mmtk_bd_inc(c) \
+  atomic_fetch_add_explicit(&(c), 1, memory_order_relaxed)
 #define Is_mmtk_young(v) \
   ((uintnat)(v) - caml_mmtk_young_lo < caml_mmtk_young_hi - caml_mmtk_young_lo)
 
