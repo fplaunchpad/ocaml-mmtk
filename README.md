@@ -321,6 +321,7 @@ them.
 | `MMTK_MEDIUM_TO` | `immix` | Set to `freelist` to place the pretenured medium-object band in the common mark-sweep space. Experimental allocator comparison. |
 | `MMTK_COMPACT_OVERHEAD_PCT` | `100` | Concurrent plans' threshold for requesting mature compaction after a Full when reserved space sufficiently exceeds traced live bytes. `0` disables this trigger. |
 | `MMTK_UP_OLDIFY` | `0` | Opt-in stock-style nursery tracing for eligible single-worker Bactrian pauses. |
+| `MMTK_FAST_BARRIER` | `0` | Experimental, Bactrian without survivor aging. Bitmask for a write-barrier pre-filter in the runtime: `1` skip the region barrier when the old value is young, `2` skip the SATB barrier while no marking cycle is open, `4` skip it when the old value is an immediate or young, `8` skip both for a slot inside a young object. `14` is the measured setting; bit `1` slows eio down. `MMTK_BAR_DIAG=1` prints what the filter skipped at exit. See `gc/mmtk/NOTES.md`, 2026-12-03. |
 
 Current policy lives in the [Bactrian implementation](https://github.com/fplaunchpad/mmtk-core/blob/44d02b65a980743eb0e91078bf0bf8f3b54d9214/src/plan/concurrent/bactrian/global.rs)
 and [binding collection code](gc/mmtk/binding/src/collection.rs). Further allocation,

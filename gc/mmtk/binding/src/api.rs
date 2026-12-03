@@ -624,6 +624,29 @@ pub extern "C" fn mmtk_ocaml_cont_lock(cont_addr: usize) {
     crate::cont_lock::lock(cont_addr);
 }
 
+/// Describe the young range and the marking flag for the runtime's
+/// barrier pre-filter. Fills `out[0..3]` with young start, young end and the
+/// address of the plan's marking flag (one byte, 0 or 1). False when the plan
+/// cannot be filtered this way; the runtime then calls the barriers as before.
+#[no_mangle]
+pub extern "C" fn mmtk_ocaml_barrier_filter_info(out: *mut usize) -> bool {
+    let info = crate::mmtk()
+        .get_plan()
+        .concurrent()
+        .and_then(|c| c.barrier_filter_info());
+    match info {
+        Some((lo, hi, flag)) => {
+            unsafe {
+                *out = lo.as_usize();
+                *out.add(1) = hi.as_usize();
+                *out.add(2) = flag as *const std::sync::atomic::AtomicBool as usize;
+            }
+            true
+        }
+        None => false,
+    }
+}
+
 /// Release the per-continuation scan lock acquired by `mmtk_ocaml_cont_lock`.
 #[no_mangle]
 pub extern "C" fn mmtk_ocaml_cont_unlock(cont_addr: usize) {

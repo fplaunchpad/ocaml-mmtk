@@ -322,12 +322,38 @@ static void caml_mmtk_sleep_us(unsigned us)
 #endif
 }
 static int caml_mut_gc_timing = 0;
+/* C-side barrier pre-filter (MMTK_FAST_BARRIER=1). A slot whose old
+   value is young was logged when that young value was stored (the nursery is
+   empty after every minor GC), so the region barrier can skip it. The SATB
+   barrier needs no call while no marking cycle is open, nor for an immediate
+   or young old value (young referents are post-snapshot). The flag mirrors
+   the plan's marking state, which only flips inside stop-the-world pauses.
+   MMTK_BAR_DIAG=1 counts what the filter sees and prints it at exit. */
+int caml_mmtk_fast_barrier = 0;
+uintnat caml_mmtk_young_lo, caml_mmtk_young_hi;
+static const _Atomic unsigned char *caml_mmtk_marking_flag;
+static int caml_bar_diag = 0;
+static uintnat bd_satb, bd_satb_idle, bd_satb_young;
+uintnat caml_mmtk_bd_region, caml_mmtk_bd_region_skip, caml_mmtk_bd_region_slot;
+static uintnat bd_satb_slot;
+int caml_mmtk_bar_diag_region = 0;
 static uint64_t *caml_mut_gc_barrier_tsc;
 static uint64_t *caml_mut_gc_alloc_tsc;
 static uint64_t *caml_mut_gc_park_tsc;
 static int caml_mut_gc_ndoms;
 static uint64_t caml_mut_gc_tsc0;
 static double caml_mut_gc_mono0;
+
+static void caml_bar_diag_dump(void)
+{
+  fprintf(stderr, "[bardiag] region %lu skipped %lu young-slot %lu | satb %lu "
+          "idle %lu imm/young %lu young-slot %lu\n",
+          (unsigned long)caml_mmtk_bd_region,
+          (unsigned long)caml_mmtk_bd_region_skip,
+          (unsigned long)caml_mmtk_bd_region_slot,
+          (unsigned long)bd_satb, (unsigned long)bd_satb_idle,
+          (unsigned long)bd_satb_young, (unsigned long)bd_satb_slot);
+}
 
 static double caml_mut_gc_now(void)
 {
@@ -528,6 +554,25 @@ void caml_mmtk_init(void)
   }
 
   /* D1 mutator-side GC time accounting (see the block comment up top). */
+  if (getenv("MMTK_FAST_BARRIER") != NULL && atoi(getenv("MMTK_FAST_BARRIER"))
+      && caml_mmtk_concurrent && !caml_mmtk_field_log) {
+    uintptr_t info[3];
+    if (mmtk_ocaml_barrier_filter_info(info)) {
+      caml_mmtk_young_lo = info[0];
+      caml_mmtk_young_hi = info[1];
+      caml_mmtk_marking_flag = (const _Atomic unsigned char *) info[2];
+      /* MMTK_FAST_BARRIER is a bitmask: 1 region old-young skip,
+         2 SATB idle skip, 4 SATB immediate/young-old skip, 8 young-slot
+         skips (region and SATB). Any non-zero value arms the filter. */
+      caml_mmtk_fast_barrier = atoi(getenv("MMTK_FAST_BARRIER"));
+      if (getenv("MMTK_BAR_DIAG") != NULL) {
+        caml_bar_diag = 1;
+        caml_mmtk_bar_diag_region = 1;
+        atexit(caml_bar_diag_dump);
+      }
+    }
+  }
+
   if (getenv("MMTK_MUTATOR_GC_TIME") != NULL) {
     caml_mut_gc_ndoms = caml_params->max_domains;
     caml_mut_gc_barrier_tsc =
@@ -1424,6 +1469,25 @@ void caml_mmtk_satb_barrier(volatile value *start, mlsize_t count)
      write as a mutation. */
   uint64_t t0 = 0;
   int timed = caml_mut_gc_timing;
+  if (caml_mmtk_fast_barrier) {
+    if (caml_bar_diag) bd_satb++;
+    if ((caml_mmtk_fast_barrier & 2)
+        && !atomic_load_explicit(caml_mmtk_marking_flag, memory_order_relaxed)) {
+      if (caml_bar_diag) bd_satb_idle++;
+      return;
+    }
+    if ((caml_mmtk_fast_barrier & 4)
+        && count == 1 && (!Is_block(*start) || Is_mmtk_young(*start))) {
+      if (caml_bar_diag) bd_satb_young++;
+      return;
+    }
+    /* A slot inside a young object is post-snapshot: whatever it
+       held was stored after marking began, so deleting it loses nothing. */
+    if ((caml_mmtk_fast_barrier & 8) && Is_mmtk_young(start)) {
+      if (caml_bar_diag) bd_satb_slot++;
+      return;
+    }
+  }
   if (timed) t0 = MUT_GC_TSC();
   if (caml_mmtk_concurrent || caml_mmtk_field_log)
     mmtk_ocaml_satb_barrier(Caml_state->mmtk_mutator, (uintptr_t) start,
