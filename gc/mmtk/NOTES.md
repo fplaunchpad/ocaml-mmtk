@@ -12,7 +12,7 @@ commit's submodule bump). Bactrian with a `Bounded` nursery.
 
 eio programs stay far behind stock OCaml after the pause-path work, and effect
 handlers themselves are not the reason. Items parked in a fiber's stream live
-for one scheduler round. That is a little longer than one 32 MiB nursery, so
+for one scheduler round. That is a little longer than one default nursery, so
 most of the nursery survives, gets promoted, and then has to be marked and
 swept. Stock OCaml pays less for each of those steps.
 
