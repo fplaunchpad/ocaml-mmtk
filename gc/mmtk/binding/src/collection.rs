@@ -1298,9 +1298,12 @@ impl Collection<OCamlVM> for VMCollection {
                 //     A full GC here is cheap precisely when this is the firing
                 //     trigger (small mature heap), so it does not hurt throughput.
                 let n = NURSERY_GCS_SINCE_FULL.fetch_add(1, Ordering::Relaxed) + 1;
+                // A boosted nursery collects boost x the budget.
+                let minor_bytes = nursery_max_bytes()
+                    * crate::mmtk().get_plan().base().gc_trigger.nursery_boost();
                 let nb = NURSERY_BYTES_SINCE_FULL
-                    .fetch_add(nursery_max_bytes(), Ordering::Relaxed)
-                    + nursery_max_bytes();
+                    .fetch_add(minor_bytes, Ordering::Relaxed)
+                    + minor_bytes;
                 let baseline = LAST_FULL_GC_MATURE_PAGES.load(Ordering::Relaxed);
                 let floor = mature_pressure_floor_pages();
                 let threshold = effective_mature_threshold_pages(baseline);

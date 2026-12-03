@@ -321,6 +321,10 @@ them.
 | `MMTK_MEDIUM_TO` | `immix` | Set to `freelist` to place the pretenured medium-object band in the common mark-sweep space. Experimental allocator comparison. |
 | `MMTK_COMPACT_OVERHEAD_PCT` | `100` | Concurrent plans' threshold for requesting mature compaction after a Full when reserved space sufficiently exceeds traced live bytes. `0` disables this trigger. |
 | `MMTK_UP_OLDIFY` | `0` | Opt-in stock-style nursery tracing for eligible single-worker Bactrian pauses. |
+| `MMTK_NURSERY_ADAPT` | `0` | Experimental, Bactrian with a `Bounded` nursery. `1`: double the nursery budget while more than `MMTK_NURSERY_GROW_PCT` of each full nursery survives, and keep the growth only if survival then falls by a fifth. Trades RSS and pause time for wall time on programs whose objects live a little longer than one nursery. See `gc/mmtk/NOTES.md`, 2026-12-03. |
+| `MMTK_NURSERY_GROW_PCT` | `50` | Survival percentage above which the adaptive nursery grows. |
+| `MMTK_NURSERY_BOOST_MAX` | `64` | Largest multiplier the adaptive nursery may reach. |
+| `MMTK_NURSERY_ADAPT_MAX_MB` | `1024` | Largest adaptive nursery on a growing heap. A fixed heap caps it at a quarter of the heap instead. |
 
 Current policy lives in the [Bactrian implementation](https://github.com/fplaunchpad/mmtk-core/blob/44d02b65a980743eb0e91078bf0bf8f3b54d9214/src/plan/concurrent/bactrian/global.rs)
 and [binding collection code](gc/mmtk/binding/src/collection.rs). Further allocation,

@@ -5,6 +5,58 @@ Each entry is dated and self-contained. Newest first.
 
 ---
 
+## 2026-12-03 - Adaptive nursery: grow while most of it survives (`MMTK_NURSERY_ADAPT`)
+
+**Opt-in, default off.** Needs the mmtk-core adaptive-nursery change (this
+commit's submodule bump). Bactrian with a `Bounded` nursery.
+
+eio programs stay far behind stock OCaml after the pause-path work, and effect
+handlers themselves are not the reason. Items parked in a fiber's stream live
+for one scheduler round. That is a little longer than one default nursery, so
+most of the nursery survives, gets promoted, and then has to be marked and
+swept. Stock OCaml pays less for each of those steps.
+
+`MMTK_NURSERY_ADAPT=1` measures survival at each full nursery collection
+(promoted bytes over nursery bytes, smoothed) and acts on it every 4 minors:
+
+- above `MMTK_NURSERY_GROW_PCT` (default 50): double the nursery budget;
+- survival only falls once the nursery covers the lifetime, so one doubling is
+  not judged. The climb goes on to `MMTK_NURSERY_BOOST_MAX` (64) or to the
+  size cap `MMTK_NURSERY_ADAPT_MAX_MB` (1024);
+- at the top, survival is compared with the highest value seen on the way up.
+  If it did not fall by a fifth, the boost goes back to 1 and the next climb
+  waits 64 minors, doubling up to 4096;
+- under 2 % survival a boost halves.
+
+A boosted nursery runs fewer minors, so mark and sweep slices may then last as
+long as the minor pause, and the boosted part of the nursery is not counted as
+runway for mature growth. The binding scales its bytes-since-full count by the
+boost.
+
+Measured on a Xeon Gold 5120 (cores 2-9, 8 GC workers, Bactrian with the solo
+settings, parallel mark quanta, `MMTK_FAST_BARRIER=14`, mark prefetch 16),
+medians of 3, wall s / peak RSS GB:
+
+| bench | stock | off | `MMTK_NURSERY_ADAPT=1` |
+|---|--:|--:|--:|
+| eio_conc_md | 5.15 / 0.71 | 8.70 / 2.44 | 4.94 / 3.54 |
+| eio_conc_bench | 44.54 / 2.04 | 76.42 / 3.10 | 52.35 / 8.18 |
+| sedlex | 44.71 / 8.08 | 52.15 / 8.34 | 51.55 / 8.79 |
+| ydump | 50.87 / 9.59 | 51.79 / 11.27 | 49.78 / 12.21 |
+| decompress | 46.14 / 1.37 | 51.67 / 0.95 | 51.72 / 0.94 |
+| clbg binarytrees | 0.56 / 0.07 | 0.55 / 0.08 | 0.34 / 0.31 |
+
+The rest of the panel moved by less than 5 %, which is run-to-run noise for
+the sub-second programs, except chameneos (0.84 -> 0.75 s).
+
+**Costs.** RSS rises as shown: eio_conc_bench's items outlive even a 1 GiB
+nursery, so about half is still promoted. Its longest pause goes from 0.19 s
+to about 1.25 s, because a 1 GiB nursery is copied in one pause. Lowering
+`MMTK_NURSERY_ADAPT_MAX_MB` trades wall time back for RSS (512: 64 s, 6.0 GB).
+Not yet checked: multi-domain programs and pinned heaps.
+
+---
+
 ## 2026-10-01 - RQ7 decision measurement: pause distributions, GenImmix vs Bactrian vs vanilla (ROADMAP item 33)
 
 *Measured*, godel node 0 (Xeon Gold 5120), matched pinned heaps (the sweep's

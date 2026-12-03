@@ -13,6 +13,15 @@ Working version (MMTk fork)
   macOS and Windows and on x86-64, AArch64 and 32-bit ARM.
   (Pragyansh Chaturvedi)
 
+- fplaunchpad/ocaml-mmtk#70: MMTk binding: opt-in adaptive nursery for
+  Bactrian. MMTK_NURSERY_ADAPT=1 doubles the nursery while most of it
+  survives and keeps the growth only if survival then falls
+  (fplaunchpad/mmtk-core#14). eio_conc_md 8.7 s -> 4.9 s and eio_conc_bench
+  76 s -> 52 s, at the cost of more memory and longer pauses. Off by
+  default. Tuning: MMTK_NURSERY_GROW_PCT, MMTK_NURSERY_BOOST_MAX,
+  MMTK_NURSERY_ADAPT_MAX_MB.
+  (Pragyansh Chaturvedi)
+
 OCaml 5.5.0 (19 June 2026)
 -------------------------
 
