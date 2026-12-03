@@ -5,6 +5,52 @@ Each entry is dated and self-contained. Newest first.
 
 ---
 
+## 2026-12-03 - Write-barrier pre-filter in the runtime for Bactrian (`MMTK_FAST_BARRIER`)
+
+**Opt-in, default off.** Needs the mmtk-core `barrier_filter_info` change
+(this commit's submodule bump).
+
+Every pointer store makes up to two calls into Rust under Bactrian: the region
+barrier and the SATB barrier. On eio_conc_bench that is about 1.1 G calls per
+run. Many of them cannot matter, and the runtime can tell from two facts: the
+young address range, and whether a marking cycle is open. The plan exports
+both once at init (`mmtk_ocaml_barrier_filter_info`); the marking flag only
+flips inside stop-the-world pauses. The filter is not armed when the plan
+returns nothing (survivor aging on, or another plan), nor for LXR.
+
+`MMTK_FAST_BARRIER` is a bitmask:
+
+| bit | skips | why it is safe |
+|---|---|---|
+| 1 | region barrier when the slot's old value is young | the slot was logged when that young value was stored, and the nursery is empty after every minor GC |
+| 2 | SATB barrier while no marking cycle is open | there is no snapshot to protect |
+| 4 | SATB barrier when the old value is an immediate or young | young objects are allocated after the snapshot |
+| 8 | both barriers for a slot inside a young object | the region barrier only remembers mature slots; a young object's fields were all stored after the snapshot |
+
+Measured on a Xeon Gold 5120 (cores 2-9, 8 GC workers, Bactrian with the solo
+settings), eio_conc_bench 9000, wall s, 3 reps each:
+
+| bits | rep 1 | rep 2 | rep 3 |
+|---|--:|--:|--:|
+| off | 90.2 | 88.9 | 90.4 |
+| 1 | 106.1 | 106.6 | 107.9 |
+| 2 | 89.8 | 84.9 | 84.7 |
+| 4 | 86.6 | 87.7 | 88.3 |
+| 8 | 87.3 | 87.7 | 93.7 |
+| 15 | 104.8 | 104.7 | 101.7 |
+
+Bits 2, 4 and 8 each help a little. **Bit 1 costs 17 s on eio and the cause is
+not known**; on a queue-churn microbench the same bit is 3-5 % faster with
+correct output. Use `14` until that is understood. Together with mark prefetch
+and the continuation lock skip, `14` took eio_conc_bench from 89.4 to 78.1 s
+and eio_conc_md from 13.0 to 11.2 s.
+
+This is separate from the young-target filter on the `exp/barrier-filter`
+branch. That one filters the region barrier by the stored value for GenImmix
+and GenCopy; this one covers Bactrian and also filters the SATB barrier.
+
+---
+
 ## 2026-10-01 - RQ7 decision measurement: pause distributions, GenImmix vs Bactrian vs vanilla (ROADMAP item 33)
 
 *Measured*, godel node 0 (Xeon Gold 5120), matched pinned heaps (the sweep's

@@ -13,6 +13,14 @@ Working version (MMTk fork)
   macOS and Windows and on x86-64, AArch64 and 32-bit ARM.
   (Pragyansh Chaturvedi)
 
+- fplaunchpad/ocaml-mmtk#69: MMTk binding: opt-in write-barrier pre-filter
+  in the runtime for Bactrian. MMTK_FAST_BARRIER is a bitmask that skips
+  region and SATB barrier calls which cannot matter, using the young range
+  and marking flag exported by the plan (fplaunchpad/mmtk-core#13). Off by
+  default; 14 is the measured setting. MMTK_BAR_DIAG=1 prints what was
+  skipped.
+  (Pragyansh Chaturvedi)
+
 OCaml 5.5.0 (19 June 2026)
 -------------------------
 

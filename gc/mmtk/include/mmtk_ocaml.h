@@ -153,6 +153,10 @@ void mmtk_ocaml_cont_unlock(uintptr_t cont_addr);
 /** True iff the concurrent plan is currently in its concurrent marking phase. */
 bool mmtk_ocaml_concurrent_marking_active(void);
 
+/* Young [out[0], out[1]) and the marking flag's address in out[2].
+   False when the plan cannot be filtered by one young range. */
+bool mmtk_ocaml_barrier_filter_info(uintptr_t* out);
+
 /**
  * RQ8: set whether MMTk zeros allocation memory before handing it to the mutator.
  * Process global; default true (zero). Call once at init, BEFORE any allocation,

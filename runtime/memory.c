@@ -203,7 +203,28 @@ Caml_inline void write_barrier(
      filter stock's caml_modify applies before touching the ref table. (The
      SATB barrier below is NOT gated on it: SATB greys the OLD referent,
      which exists regardless of what is being stored.) */
-  if (Is_block(new_val)) caml_mmtk_region_barrier(Op_val(obj) + field, 1);
+  if (Is_block(new_val)) {
+    /* A slot whose OLD value is young was logged when that young
+       value was stored (the nursery is empty after every minor GC), so it
+       needs no second entry. old_val is the true previous value for every
+       caller, including the atomic paths that store first. */
+    if (caml_mmtk_fast_barrier) {
+      if (caml_mmtk_bar_diag_region) Mmtk_bd_inc(caml_mmtk_bd_region);
+      if ((caml_mmtk_fast_barrier & 1)
+          && Is_block(old_val) && Is_mmtk_young(old_val)) {
+        if (caml_mmtk_bar_diag_region) Mmtk_bd_inc(caml_mmtk_bd_region_skip);
+        goto satb;
+      }
+      /* A slot inside a young object needs no entry (the barrier
+         only remembers mature slots). */
+      if ((caml_mmtk_fast_barrier & 8) && Is_mmtk_young(Op_val(obj) + field)) {
+        if (caml_mmtk_bar_diag_region) Mmtk_bd_inc(caml_mmtk_bd_region_slot);
+        goto satb;
+      }
+    }
+    caml_mmtk_region_barrier(Op_val(obj) + field, 1);
+  }
+ satb:
 
   /* SATB deletion barrier for the concurrent plan (ConcurrentImmix).
      write_barrier runs BEFORE the actual store (see caml_modify), so the slot

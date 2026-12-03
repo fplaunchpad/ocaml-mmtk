@@ -318,6 +318,18 @@ extern void caml_mmtk_disable_collection(void);
 extern void caml_mmtk_enable_collection(void);
 extern int  caml_mmtk_collection_enabled(void);
 
+/* Barrier pre-filter state (runtime/mmtk.c, MMTK_FAST_BARRIER). */
+extern int caml_mmtk_fast_barrier;
+extern uintnat caml_mmtk_young_lo, caml_mmtk_young_hi;
+extern int caml_mmtk_bar_diag_region;
+extern atomic_uintnat caml_mmtk_bd_region, caml_mmtk_bd_region_skip,
+  caml_mmtk_bd_region_slot;
+/* Diagnostic counters are shared by all domains: relaxed atomic bump. */
+#define Mmtk_bd_inc(c) \
+  atomic_fetch_add_explicit(&(c), 1, memory_order_relaxed)
+#define Is_mmtk_young(v) \
+  ((uintnat)(v) - caml_mmtk_young_lo < caml_mmtk_young_hi - caml_mmtk_young_lo)
+
 #endif /* CAML_INTERNALS */
 
 #endif /* CAML_MMTK_H */
