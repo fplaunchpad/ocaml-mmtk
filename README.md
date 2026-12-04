@@ -192,14 +192,6 @@ MMTK_PLAN=Immix ./hello.native
 MMTK_PLAN=LXR MMTK_HEAP_SIZE_MB=512 ./hello.native
 ```
 
-On Linux, an occasional startup abort (`failed to mmap meta memory`) can be
-avoided by disabling ASLR for the command:
-
-```sh
-setarch "$(uname -m)" -R make -j4 world.opt
-setarch "$(uname -m)" -R ./hello.native
-```
-
 ## Choose a collector
 
 These plans support **both bytecode and native code**:

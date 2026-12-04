@@ -5,6 +5,58 @@ Each entry is dated and self-contained. Newest first.
 
 ---
 
+## 2026-12-04 - the start-up mmap abort: root cause and fix
+
+**Symptom.** A process linked with MMTk sometimes aborts at start-up with
+`failed to mmap meta memory: File exists (os error 17)` from
+`policy/space.rs`. It is random per process. A `make world.opt` starts the
+bootstrap compiler thousands of times, so the `build` and `linux-O0` CI jobs
+failed now and then on unrelated pull requests. The older entry below
+("Testsuite flakiness ROOT-CAUSED") found the ASLR link and worked around it
+with `setarch -R`.
+
+**Cause.** mmtk-core maps side metadata at fixed addresses with
+`MAP_FIXED_NOREPLACE`. On 64-bit targets the global area started at
+`0x0c00_0000_0000` and was given 2^46 bytes, so the local (policy-specific)
+area started at `0x4c00_0000_0000`. For the default heap range the local
+metadata then reached about `0x59cf_0000_0000`. Linux loads a
+position-independent executable, and its `brk` heap, at a random address at
+or above `0x5555_5555_4000`. With 32 bits of mmap randomisation that range is
+16 TiB wide. Four 32 GiB local metadata reservations sat inside it
+(`0x57c4_c000_0000`, `0x57d4_c000_0000`, `0x57e4_c000_0000`,
+`0x59c6_c000_0000`). `strace` on four failing launches showed the `EEXIST`
+on one of the first three each time, with `brk` inside the same 32 GiB range.
+
+The addresses are compile-time constants used by the inlined metadata
+address arithmetic. A process cannot move them after a collision, so
+"handle the collision at run time" is not an option short of re-executing
+the process with ASLR off.
+
+**Fix.** `LOG_GLOBAL_SIDE_METADATA_WORST_CASE_RATIO` goes from 1 to 2 on
+64-bit targets. The global area is now 2^45 bytes and the local area starts
+at `0x2c00_0000_0000`. Nothing else changes: the heap range and the global
+base stay where they were.
+
+**Checks** (x86-64 Linux, `boot/ocamlrun boot/ocamlc -version`):
+
+- Highest mapped address per plan, from `strace`. Every plan starts. Global
+  metadata ends at or below `0x1828_0400_0000` (LXR is the largest). Local
+  metadata ends at or below `0x39ce_c000_0000` for all twelve plans tried. Both
+  are below `0x5555_5555_4000`.
+- 20,000 launches of the patched build: 0 aborts. 20,000 launches of an
+  older build with the old layout on the same machine: 176 aborts.
+- `make -j12 world.opt` without `setarch`: no abort.
+
+**Not covered.** The global area still overlaps the upper part of the heap
+address range (mmtk-core issue 458). That is a separate, deterministic
+question and did not cause this abort. The size checks in `sanity.rs` bound
+the global area to 2^45 bytes but do not bound the end of the local area, so
+a plan that adds many more local specs could grow back into the executable
+range. The CI workflows still pass `setarch -R`; it is harmless and can be
+removed once this has been green for a while.
+
+---
+
 ## 2026-10-01 - RQ7 decision measurement: pause distributions, GenImmix vs Bactrian vs vanilla (ROADMAP item 33)
 
 *Measured*, godel node 0 (Xeon Gold 5120), matched pinned heaps (the sweep's
