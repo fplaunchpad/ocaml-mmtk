@@ -13,6 +13,14 @@ Working version (MMTk fork)
   macOS and Windows and on x86-64, AArch64 and 32-bit ARM.
   (Pragyansh Chaturvedi)
 
+- MMTk: fix a random start-up abort on Linux, "failed to mmap meta memory:
+  File exists". Policy-specific side metadata sat at fixed addresses inside
+  the range where the kernel places position-independent executables, so
+  about 1 % of processes collided with their own executable. mmtk-core now
+  starts that metadata area at 0x2c00_0000_0000, below the executable range.
+  Running under `setarch -R` is no longer needed.
+  (Pragyansh Chaturvedi)
+
 OCaml 5.5.0 (19 June 2026)
 -------------------------
 
